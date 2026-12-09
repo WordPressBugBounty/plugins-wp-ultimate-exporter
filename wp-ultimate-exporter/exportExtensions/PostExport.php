@@ -452,9 +452,9 @@ class PostExport extends ExportExtension
 					if (!empty($conditions['specific_period']['is_check']) && $conditions['specific_period']['is_check'] == 'true') {
 						$orders .= " and wc.status in ('wc-completed', 'wc-cancelled', 'wc-on-hold', 'wc-processing', 'wc-pending')";
 						if ($conditions['specific_period']['from'] == $conditions['specific_period']['to']) {
-							$orders .= " and DATE(p.post_date) ='" . $conditions['specific_period']['from'] . "'";
+							$orders .= $wpdb->prepare( " and DATE(p.post_date) = %s", $conditions['specific_period']['from'] );
 						} else {
-							$orders .= " and p.post_date >= '" . $conditions['specific_period']['from'] . "' and p.post_date <= '" . $conditions['specific_period']['to'] . " 23:00:00'";
+							$orders .= $wpdb->prepare( " and p.post_date >= %s and p.post_date <= %s", $conditions['specific_period']['from'], $conditions['specific_period']['to'] . ' 23:00:00' );
 						}
 					}
 					if (empty($conditions['specific_status']['status']) && empty($conditions['specific_period']['is_check'])) {
@@ -466,9 +466,9 @@ class PostExport extends ExportExtension
 					if (!empty($conditions['specific_period']['is_check']) && $conditions['specific_period']['is_check'] == 'true') {
 						$orders .= " and post_status in ('wc-completed', 'wc-cancelled', 'wc-on-hold', 'wc-processing', 'wc-pending')";
 						if ($conditions['specific_period']['from'] == $conditions['specific_period']['to']) {
-							$orders .= " and  DATE(post_date) = '" . $conditions['specific_period']['from'] . "'";
+							$orders .= $wpdb->prepare( " and DATE(post_date) = %s", $conditions['specific_period']['from'] );
 						} else {
-							$orders .= " and post_date >= '" . $conditions['specific_period']['from'] . "' and post_date <= '" . $conditions['specific_period']['to'] . " 23:00:00'";
+							$orders .= $wpdb->prepare( " and post_date >= %s and post_date <= %s", $conditions['specific_period']['from'], $conditions['specific_period']['to'] . ' 23:00:00' );
 						}
 					} else {
 						$orders .= " and post_status in ('wc-completed', 'wc-cancelled', 'wc-on-hold', 'wc-processing', 'wc-pending')";
@@ -528,9 +528,9 @@ class PostExport extends ExportExtension
 		// Check for specific period
 		if (!empty($conditions['specific_period']['is_check']) && $conditions['specific_period']['is_check'] == 'true') {
 			if ($conditions['specific_period']['from'] == $conditions['specific_period']['to']) {
-				$get_post_ids .= " and post_date >= '" . $conditions['specific_period']['from'] . "'";
+				$get_post_ids .= $wpdb->prepare( " and post_date >= %s", $conditions['specific_period']['from'] );
 			} else {
-				$get_post_ids .= " and post_date >= '" . $conditions['specific_period']['from'] . "' and post_date <= '" . $conditions['specific_period']['to'] . " 23:00:00'";
+				$get_post_ids .= $wpdb->prepare( " and post_date >= %s and post_date <= %s", $conditions['specific_period']['from'], $conditions['specific_period']['to'] . ' 23:00:00' );
 			}
 		}
 		if ($module == 'woocommerce')
@@ -573,13 +573,13 @@ class PostExport extends ExportExtension
 					$result = $get_post_date_value;
 				} else {
 					self::$export_instance->totalRowCount = count($get_total_row_count);
-					$offset_limit = " order by ID asc limit {$offset}, {$limit}";
+					$offset_limit = sprintf( ' order by ID asc limit %d, %d', (int) $offset, (int) $limit );
 					$query_with_offset_limit = $get_post_ids . $offset_limit;
 					$result = $wpdb->get_col($query_with_offset_limit);
 				}
 			} else {
 				self::$export_instance->totalRowCount = count($get_total_row_count);
-				$offset_limit = " order by ID asc limit {$offset}, {$limit}";
+				$offset_limit = sprintf( ' order by ID asc limit %d, %d', (int) $offset, (int) $limit );
 				$query_with_offset_limit = $get_post_ids . $offset_limit;
 				$result = $wpdb->get_col($query_with_offset_limit);
 			}
@@ -929,13 +929,18 @@ class PostExport extends ExportExtension
 
 								if ($get_rel_child == 'users') {
 									$users = $wpdb->prefix . 'users';
-									$get_jet_rel_object_connections = implode(",", $get_jet_rel_object_connections);
-									$get_jet_rel_connections = $wpdb->get_col("SELECT user_login FROM $users WHERE ID IN ($get_jet_rel_object_connections)");
-									$get_rel_object_value = implode('|', $get_jet_rel_connections);
+									$rel_ids = array_values( array_filter( array_map( 'absint', (array) $get_jet_rel_object_connections ) ) );
+									$get_rel_object_value = '';
+									if ( ! empty( $rel_ids ) ) {
+										$placeholders = implode( ',', array_fill( 0, count( $rel_ids ), '%d' ) );
+										// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Dynamic integer IN() placeholders.
+										$get_jet_rel_connections = $wpdb->get_col( $wpdb->prepare( "SELECT user_login FROM $users WHERE ID IN ($placeholders)", ...$rel_ids ) );
+										$get_rel_object_value = implode('|', $get_jet_rel_connections);
+									}
 								} elseif ($get_rel_parent_type == 'terms' && $get_rel_child_type == 'terms') {
 									$stored_objects = [];
 									foreach ($get_jet_rel_object_connections as $my_jet_rel_objects) {
-										$stored_objects[] = $wpdb->get_col("SELECT wp_terms.name FROM {$wpdb->prefix}terms AS wp_terms INNER JOIN {$wpdb->prefix}jet_rel_default AS wp_jet_rel_default ON wp_terms.term_id = wp_jet_rel_default.child_object_id WHERE wp_jet_rel_default.child_object_id = $my_jet_rel_objects");
+										$stored_objects[] = $wpdb->get_col( $wpdb->prepare( "SELECT wp_terms.name FROM {$wpdb->prefix}terms AS wp_terms INNER JOIN {$wpdb->prefix}jet_rel_default AS wp_jet_rel_default ON wp_terms.term_id = wp_jet_rel_default.child_object_id WHERE wp_jet_rel_default.child_object_id = %d", (int) $my_jet_rel_objects ) );
 									}
 									$stored_objects_results = [];
 									foreach ($stored_objects as $inner_array_values) {
@@ -944,22 +949,32 @@ class PostExport extends ExportExtension
 									$get_rel_object_value = implode('|', $stored_objects_results);
 								} else {
 									$posts = $wpdb->prefix . 'posts';
-									$get_jet_rel_object_connections = implode(",", $get_jet_rel_object_connections);
-									$get_jet_rel_connections = $wpdb->get_col("SELECT post_title FROM $posts WHERE ID IN ($get_jet_rel_object_connections)");
-									$get_rel_object_value = implode('|', $get_jet_rel_connections);
+									$rel_ids = array_values( array_filter( array_map( 'absint', (array) $get_jet_rel_object_connections ) ) );
+									$get_rel_object_value = '';
+									if ( ! empty( $rel_ids ) ) {
+										$placeholders = implode( ',', array_fill( 0, count( $rel_ids ), '%d' ) );
+										// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Dynamic integer IN() placeholders.
+										$get_jet_rel_connections = $wpdb->get_col( $wpdb->prepare( "SELECT post_title FROM $posts WHERE ID IN ($placeholders)", ...$rel_ids ) );
+										$get_rel_object_value = implode('|', $get_jet_rel_connections);
+									}
 								}
 							} else if ($imported_type == $get_rel_child) {
 
 
 								if ($get_rel_parent == 'users') {
 									$users = $wpdb->prefix . 'users';
-									$get_jet_rel_object_connections = implode(",", $get_jet_rel_object_connections);
-									$get_jet_rel_connections = $wpdb->get_col("SELECT user_login FROM $users WHERE ID IN ($get_jet_rel_object_connections)");
-									$get_rel_object_value = implode('|', $get_jet_rel_connections);
+									$rel_ids = array_values( array_filter( array_map( 'absint', (array) $get_jet_rel_object_connections ) ) );
+									$get_rel_object_value = '';
+									if ( ! empty( $rel_ids ) ) {
+										$placeholders = implode( ',', array_fill( 0, count( $rel_ids ), '%d' ) );
+										// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Dynamic integer IN() placeholders.
+										$get_jet_rel_connections = $wpdb->get_col( $wpdb->prepare( "SELECT user_login FROM $users WHERE ID IN ($placeholders)", ...$rel_ids ) );
+										$get_rel_object_value = implode('|', $get_jet_rel_connections);
+									}
 								} elseif ($get_rel_parent_type == 'terms' && $get_rel_child_type == 'terms') {
 									$stored_objects = [];
 									foreach ($get_jet_rel_object_connections as $my_jet_rel_objects) {
-										$stored_objects[] = $wpdb->get_col("SELECT wp_terms.name FROM {$wpdb->prefix}terms AS wp_terms INNER JOIN {$wpdb->prefix}jet_rel_default AS wp_jet_rel_default ON wp_terms.term_id = wp_jet_rel_default.parent_object_id WHERE wp_jet_rel_default.parent_object_id = $my_jet_rel_objects");
+										$stored_objects[] = $wpdb->get_col( $wpdb->prepare( "SELECT wp_terms.name FROM {$wpdb->prefix}terms AS wp_terms INNER JOIN {$wpdb->prefix}jet_rel_default AS wp_jet_rel_default ON wp_terms.term_id = wp_jet_rel_default.parent_object_id WHERE wp_jet_rel_default.parent_object_id = %d", (int) $my_jet_rel_objects ) );
 									}
 									$stored_objects_results = [];
 									foreach ($stored_objects as $inner_array_values) {
@@ -968,9 +983,14 @@ class PostExport extends ExportExtension
 									$get_rel_object_value = implode('|', $stored_objects_results);
 								} else {
 									$posts = $wpdb->prefix . 'posts';
-									$get_jet_rel_object_connections = implode(",", $get_jet_rel_object_connections);
-									$get_jet_rel_connections = $wpdb->get_col("SELECT post_title FROM $posts WHERE ID IN ($get_jet_rel_object_connections)");
-									$get_rel_object_value = implode('|', $get_jet_rel_connections);
+									$rel_ids = array_values( array_filter( array_map( 'absint', (array) $get_jet_rel_object_connections ) ) );
+									$get_rel_object_value = '';
+									if ( ! empty( $rel_ids ) ) {
+										$placeholders = implode( ',', array_fill( 0, count( $rel_ids ), '%d' ) );
+										// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Dynamic integer IN() placeholders.
+										$get_jet_rel_connections = $wpdb->get_col( $wpdb->prepare( "SELECT post_title FROM $posts WHERE ID IN ($placeholders)", ...$rel_ids ) );
+										$get_rel_object_value = implode('|', $get_jet_rel_connections);
+									}
 								}
 							}
 						}
@@ -1955,13 +1975,13 @@ class PostExport extends ExportExtension
 
 		$query = "SELECT term_id FROM {$wpdb->prefix}term_taxonomy where taxonomy='category'";
 
-		$offset_limit = " order by term_id asc limit $offset, $limit";
+		$offset_limit = sprintf( ' order by term_id asc limit %d, %d', (int) $offset, (int) $limit );
 		$query_with_offset_limit = $query . $offset_limit;
 
 		$result = $wpdb->get_col($query_with_offset_limit);
 		$query1 = array();
 		foreach ($result as $res => $re) {
-			$query1[] = $wpdb->get_results(" SELECT t.name, t.slug, tx.description, tx.parent, t.term_id FROM {$wpdb->prefix}terms as t join {$wpdb->prefix}term_taxonomy as tx on t.term_id = tx.term_id where t.term_id = '$re'");
+			$query1[] = $wpdb->get_results( $wpdb->prepare( "SELECT t.name, t.slug, tx.description, tx.parent, t.term_id FROM {$wpdb->prefix}terms as t join {$wpdb->prefix}term_taxonomy as tx on t.term_id = tx.term_id where t.term_id = %d", (int) $re ) );
 		}
 		$new = array();
 		foreach ($query1 as $qkey => $qval) {
@@ -2070,13 +2090,13 @@ class PostExport extends ExportExtension
 
 		$query = "SELECT term_id FROM {$wpdb->prefix}term_taxonomy where taxonomy='post_tag'";
 
-		$offset_limit = " order by term_id asc limit $offset, $limit";
+		$offset_limit = sprintf( ' order by term_id asc limit %d, %d', (int) $offset, (int) $limit );
 		$query_with_offset_limit = $query . $offset_limit;
 
 		$result = $wpdb->get_col($query_with_offset_limit);
 		$query1 = array();
 		foreach ($result as $res => $id) {
-			$query1[] = $wpdb->get_results(" SELECT t.name, t.slug, tx.description, tx.parent, t.term_id FROM {$wpdb->prefix}terms as t join {$wpdb->prefix}term_taxonomy as tx on t.term_id = tx.term_id where t.term_id = '$id'");
+			$query1[] = $wpdb->get_results( $wpdb->prepare( "SELECT t.name, t.slug, tx.description, tx.parent, t.term_id FROM {$wpdb->prefix}terms as t join {$wpdb->prefix}term_taxonomy as tx on t.term_id = tx.term_id where t.term_id = %d", (int) $id ) );
 		}
 		$new = array();
 		foreach ($query1 as $qkey => $qval) {

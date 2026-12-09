@@ -552,9 +552,17 @@ if (class_exists('Smackcoders\SMEXP\ExportExtensionParent')) {
 				$this->exportType = in_array($export_type, $allowed_export_types) ? $export_type : 'csv';
 				$conditions = str_replace("\\", '', sanitize_text_field($_POST['conditions']));
 				$conditions = json_decode($conditions, True);
-				$conditions['specific_period']['to'] = date("Y-m-d", strtotime($conditions['specific_period']['to']));
-				$conditions['specific_period']['from'] = date("Y-m-d", strtotime($conditions['specific_period']['from']));
-				$this->conditions = isset($conditions) && !empty($conditions) ? $conditions : array();
+				if ( ! is_array( $conditions ) ) {
+					$conditions = array();
+				}
+				if ( ! empty( $conditions['specific_period']['to'] ) ) {
+					$conditions['specific_period']['to'] = date("Y-m-d", strtotime($conditions['specific_period']['to']));
+				}
+				if ( ! empty( $conditions['specific_period']['from'] ) ) {
+					$conditions['specific_period']['from'] = date("Y-m-d", strtotime($conditions['specific_period']['from']));
+				}
+				$conditions = self::sanitize_sql_conditions($conditions);
+				$this->conditions = !empty($conditions) ? $conditions : array();
 				if ($this->module == 'Taxonomies' || $this->module == 'CustomPosts') {
 					$this->optionalType = sanitize_text_field($_POST['optionalType']);
 				} else {
@@ -634,9 +642,9 @@ if (class_exists('Smackcoders\SMEXP\ExportExtensionParent')) {
 			// Check for specific period
 			if ($this->conditions['specific_period']['is_check'] == 'true') {
 				if ($this->conditions['specific_period']['from'] == $this->conditions['specific_period']['to']) {
-					$get_comments .= " and comment_date >= '" . $this->conditions['specific_period']['from'] . "'";
+					$get_comments .= $wpdb->prepare( " and comment_date >= %s", $this->conditions['specific_period']['from'] );
 				} else {
-					$get_comments .= " and comment_date >= '" . $this->conditions['specific_period']['from'] . "' and comment_date <= '" . $this->conditions['specific_period']['to'] . "'";
+					$get_comments .= $wpdb->prepare( " and comment_date >= %s and comment_date <= %s", $this->conditions['specific_period']['from'], $this->conditions['specific_period']['to'] );
 				}
 			}
 			// Check for specific authors
@@ -649,6 +657,41 @@ if (class_exists('Smackcoders\SMEXP\ExportExtensionParent')) {
 			$comments = $wpdb->get_results($get_comments);
 			$totalRowCount = count($comments);
 			return $totalRowCount;
+		}
+
+		/**
+		 * Sanitize decoded export conditions before SQL query construction.
+		 *
+		 * @param mixed $conditions Decoded export conditions.
+		 * @return array
+		 */
+		public static function sanitize_sql_conditions($conditions)
+		{
+			if (!is_array($conditions)) {
+				return array();
+			}
+			$text = static function ($value, $pattern) {
+				return is_scalar($value) ? preg_replace($pattern, '', (string) $value) : '';
+			};
+			if (isset($conditions['specific_status']['status'])) {
+				$conditions['specific_status']['status'] = $text($conditions['specific_status']['status'], '/[^A-Za-z0-9 _-]/');
+			}
+			if (isset($conditions['specific_lang_code']['lang_code'])) {
+				$conditions['specific_lang_code']['lang_code'] = $text($conditions['specific_lang_code']['lang_code'], '/[^A-Za-z0-9_-]/');
+			}
+			foreach (array('from', 'to') as $bound) {
+				if (isset($conditions['specific_period'][$bound]) && '' !== $conditions['specific_period'][$bound]) {
+					$time = is_scalar($conditions['specific_period'][$bound]) ? strtotime((string) $conditions['specific_period'][$bound]) : false;
+					$conditions['specific_period'][$bound] = $time ? date('Y-m-d', $time) : '';
+				}
+			}
+			if (isset($conditions['specific_post_id']['post_id'])) {
+				$ids = $conditions['specific_post_id']['post_id'];
+				$ids = is_array($ids) ? $ids : preg_split('/[\s,]+/', is_scalar($ids) ? (string) $ids : '');
+				$ids = array_filter(array_map('absint', $ids));
+				$conditions['specific_post_id']['post_id'] = implode(',', $ids);
+			}
+			return $conditions;
 		}
 
 		public function getOptionalType($module)
@@ -878,10 +921,9 @@ if (class_exists('Smackcoders\SMEXP\ExportExtensionParent')) {
 				// Check for specific period
 				if ($this->conditions['specific_period']['is_check'] == 'true') {
 					if ($this->conditions['specific_period']['from'] == $this->conditions['specific_period']['to']) {
-						$get_available_user_ids .= " WHERE u.user_registered >= '" . esc_sql($this->conditions['specific_period']['from']) . "'";
+						$get_available_user_ids .= $wpdb->prepare( " WHERE u.user_registered >= %s", $this->conditions['specific_period']['from'] );
 					} else {
-						$get_available_user_ids .= " WHERE u.user_registered >= '" . esc_sql($this->conditions['specific_period']['from']) . "' 
-													AND u.user_registered <= '" . esc_sql($this->conditions['specific_period']['to']) . " 23:59:59'";
+						$get_available_user_ids .= $wpdb->prepare( " WHERE u.user_registered >= %s AND u.user_registered <= %s", $this->conditions['specific_period']['from'], $this->conditions['specific_period']['to'] . ' 23:59:59' );
 					}
 				}
 
@@ -897,17 +939,10 @@ if (class_exists('Smackcoders\SMEXP\ExportExtensionParent')) {
 				// full user set was returned on every batch and appended to the file,
 				// which produced duplicate user rows in batched exports.
 				$availableUserss = array_slice($availableUserss, (int) $offset, (int) $limit);
-				$whereCondition = '';
 				foreach ($availableUserss as $userId) {
 					$userId = absint($userId);
-					if ($whereCondition != '') {
-						$whereCondition = $whereCondition . ',' . $userId;
-					} else {
-						$whereCondition = $userId;
-					}
 					// Prepare the user details to be export
-					$query_to_fetch_users = "SELECT * FROM {$wpdb->prefix}users where ID in ($whereCondition);";
-					$users = $wpdb->get_results($query_to_fetch_users);
+					$users = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}users WHERE ID = %d", $userId ) );
 					if (!empty($users)) {
 						foreach ($users as $userInfo) {
 							$this->data[$userId]['ID'] = $userInfo->ID;
@@ -1063,9 +1098,9 @@ if (class_exists('Smackcoders\SMEXP\ExportExtensionParent')) {
 			// Check for specific period
 			if ($this->conditions['specific_period']['is_check'] == 'true') {
 				if ($this->conditions['specific_period']['from'] == $this->conditions['specific_period']['to']) {
-					$get_comments .= " and comment_date >= '" . $this->conditions['specific_period']['from'] . "'";
+					$get_comments .= $wpdb->prepare( " and comment_date >= %s", $this->conditions['specific_period']['from'] );
 				} else {
-					$get_comments .= " and comment_date >= '" . $this->conditions['specific_period']['from'] . "' and comment_date <= '" . $this->conditions['specific_period']['to'] . " 23:00:00'";
+					$get_comments .= $wpdb->prepare( " and comment_date >= %s and comment_date <= %s", $this->conditions['specific_period']['from'], $this->conditions['specific_period']['to'] . ' 23:00:00' );
 				}
 			}
 			// Check for specific authors
@@ -1303,7 +1338,7 @@ if (class_exists('Smackcoders\SMEXP\ExportExtensionParent')) {
 						$jet_offset = (int) $this->offset;
 						$jet_limit = (int) $this->limit;
 
-						$jet_values = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}{$table_name} order by _ID asc limit {$jet_offset},{$jet_limit} ");
+						$jet_values = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$wpdb->prefix}{$table_name}` ORDER BY _ID ASC LIMIT %d, %d", $jet_offset, $jet_limit ) );
 						if (!empty($jet_values)) {
 							foreach ($jet_values as $jet_value) {
 								foreach ($jet_value as $field_id => $value) {
@@ -2073,10 +2108,10 @@ if (class_exists('Smackcoders\SMEXP\ExportExtensionParent')) {
 				} elseif ($this->exportType == 'tsv') {
 					$files = fopen($file, "w");
 					$headers = array_keys(reset($data)); // Get the keys from the first post
-					fputcsv($files, $headers, "\t");
+					fputcsv($files, array_map(array($this, 'neutralize_csv_formula'), $headers), "\t");
 
 					foreach ($data as $row) {
-						fputcsv($files, $row, "\t"); // Use tab as delimiter
+						fputcsv($files, array_map(array($this, 'neutralize_csv_formula'), $row), "\t"); // Use tab as delimiter
 					}
 
 					if ($this->isPreview === 'true') {
@@ -2655,17 +2690,18 @@ if (class_exists('Smackcoders\SMEXP\ExportExtensionParent')) {
 					//pods export
 					$post_type = isset($posts->post_type) ? $posts->post_type : '';
 					$p_type = $post_type;
-					$posid = $wpdb->get_results("SELECT ID FROM {$wpdb->prefix}posts  where post_name='$p_type' and post_type='_pods_pod'");
+					$posid = $wpdb->get_results( $wpdb->prepare( "SELECT ID FROM {$wpdb->prefix}posts WHERE post_name = %s AND post_type = '_pods_pod'", $p_type ) );
 					foreach ($posid as $podid) {
 						$pods_id = $podid->ID;
-						$storage = $wpdb->get_results("SELECT meta_value FROM {$wpdb->prefix}postmeta  where post_id=$pods_id AND meta_key='storage'");
+						$storage = $wpdb->get_results( $wpdb->prepare( "SELECT meta_value FROM {$wpdb->prefix}postmeta WHERE post_id = %d AND meta_key = 'storage'", (int) $pods_id ) );
 						foreach ($storage as $pod_storage) {
 							$pod_stype = $pod_storage->meta_value;
 						}
 					}
 					if (isset($pod_stype) && $pod_stype == 'table') {
-						$tab = 'pods_' . $p_type;
-						$tab_val = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}$tab where id=$id");
+						$safe_pod_type = preg_replace( '/[^A-Za-z0-9_-]/', '', (string) $p_type );
+						$tab = 'pods_' . $safe_pod_type;
+						$tab_val = '' !== $safe_pod_type ? $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$wpdb->prefix}{$tab}` WHERE id = %d", (int) $id ) ) : array();
 						foreach ($tab_val as $table_key => $table_val) {
 							$posts = array_merge((array) $posts, (array) $table_val);
 						}
@@ -3080,6 +3116,18 @@ if (class_exists('Smackcoders\SMEXP\ExportExtensionParent')) {
 		}
 
 		/**
+		 * Neutralize spreadsheet formula injection (CWE-1236): prefix a single quote so Excel,
+		 * LibreOffice and Google Sheets read the cell as text. Plain numbers such as -123.45 are kept.
+		 */
+		public static function neutralize_csv_formula($value)
+		{
+			if (is_string($value) && !is_numeric($value) && preg_match('/^[\x00-\x20]*[=+\-@]/', $value)) {
+				return "'" . $value;
+			}
+			return $value;
+		}
+
+		/**
 		 * Enclose values if needed
 		 *  - only used by unParse()
 		 * @param null $value
@@ -3091,9 +3139,7 @@ if (class_exists('Smackcoders\SMEXP\ExportExtensionParent')) {
 				$delimiter = preg_quote($this->delimiter, '/');
 				$enclosure = preg_quote($this->enclosure, '/');
 
-				if (is_array($value) && isset($value[0]) && $value[0] == '=') {
-					$value = "'" . $value; // Fix for the comma-separated vulnerabilities.
-				}
+				$value = self::neutralize_csv_formula($value);
 				// Add a check to ensure $value is not an object
 				if (
 					isset($value) && is_string($value) && preg_match("/" . $delimiter . "|" . $enclosure . "|\n|\r/i", $value) ||

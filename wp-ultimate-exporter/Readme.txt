@@ -1,12 +1,12 @@
 === Export All Posts, Products, Orders & Users | WP Ultimate Exporter | WordPress CSV Export ===
-Contributors: smackcoders, premairuthayarajan
+Contributors: smackcoders, premairuthayarajan, fenzik, smackmarketing
 Donate link: https://www.paypal.me/smackcoders
-Tags: export orders, product export, migration export, export woocommerce products, wordpress csv export, csv export, users export, woocommerce export, export woocommerce products csv, bulk export woocommerce products, wordpress export posts, export woocommerce orders, woocommerce csv export, export custom post type, easy digital downloads export
+Tags: csv export, woocommerce export, export woocommerce products, export woocommerce orders, users export
 Requires at least: 5.0
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 3.1
-Version: 3.1
+Stable tag: 3.1.1
+Version: 3.1.1
 Author URI: https://www.smackcoders.com/wp-ultimate-csv-importer-pro.html
 License: GPLv2 or later
 
@@ -133,8 +133,8 @@ Upgrade to **[Ultimate Exporter Pro](https://www.smackcoders.com/wp-ultimate-exp
 
 Explore the plugin features through our live demos:
 
-- [Ultimate Exporter Free Demo](https://demo.smackcoders.com/ultimatecsvimporter/wp-admin/admin.php?page=com.smackcoders.csvimporternew.menu&utm_source=WpOrg&utm_medium=Readme&utm_campaign=free_exporter)
 - [Ultimate Exporter Pro Demo](https://demo.smackcoders.com/wordpress/wp-admin?utm_source=WpOrg&utm_medium=Readme&utm_campaign=free_exporter)
+- [See Full Export features in action with our Free trial](https://trial.smackcoders.com/wordpress/wp-admin?utm_source=WpOrg&utm_medium=Readme&utm_campaign=free_exporter)
 
 = Support & Resources =
 
@@ -450,6 +450,10 @@ Yes. You can export Easy Digital Downloads data, including Downloads, Customers,
 
 
 == Changelog ==
+
+= 3.1.1 =
+Security: Fixed CSV Formula Injection vulnerabilities in exported files.
+Security: Fixed SQL Injection vulnerabilities in export filters and query conditions.
 
 = 3.1 =
 * Fixed: Export directories are no longer created world-writable (0777); they now use standard 0755 permissions.
@@ -941,14 +945,8 @@ Fixed: Resolved path issue, Updated export file path to utilize dynamic values
 
 == Upgrade Notice ==
 
-= 3.1 =
+= 3.1.1 =
 
-Security update: export directories are no longer world-writable. Update alongside WP Ultimate CSV Importer 9.2. Recommended for all users.
-
-= 3.0 =
-
-Aligned with WP Ultimate CSV Importer 9.0, including the redesigned interface. Update alongside the core plugin. Recommended for all users.
-
-
+This release addresses two security vulnerabilities involving CSV Formula Injection in exported files and SQL Injection in export filters and query conditions. We strongly recommend updating to version 3.1.1 to benefit from these security fixes and help keep your WordPress website secure.
 
 
